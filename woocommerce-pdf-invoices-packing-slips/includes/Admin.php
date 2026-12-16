@@ -367,7 +367,7 @@ class Admin {
 	 * 
 	 * @return bool
 	 */
-	public function invoice_number_search_enabled( bool $check_partial = false ): bool {
+	public static function invoice_number_search_enabled( bool $check_partial = false ): bool {
 		$invoice_settings = get_option( 'wpo_wcpdf_documents_settings_invoice', array() );
 		$setting_key      = $check_partial ? 'invoice_number_partial_search' : 'invoice_number_search';
 
@@ -580,9 +580,6 @@ class Admin {
 			</li>
 			<li class="wide" style="border:0; padding-left:0; padding-right:0; padding-bottom:0; float:left;">
 				<input type="submit" class="button save_order button-primary" name="save" value="<?php esc_attr_e( 'Save order & send email', 'woocommerce-pdf-invoices-packing-slips' ); ?>" />
-				<?php
-				$url = esc_url( wp_nonce_url( add_query_arg( 'wpo_wcpdf_action', 'resend_email' ), 'generate_wpo_wcpdf' ) );
-				?>
 			</li>
 		</ul>
 		<?php
@@ -1669,11 +1666,22 @@ class Admin {
 	 * @param array $custom_fields Array of custom fields to search in.
 	 * @return array Modified array of custom fields to search in.
 	 */
-	public function search_fields ( array $custom_fields ): array {
-		if ( ! $this->invoice_number_search_enabled() ) {
+	public function search_fields( array $custom_fields ): array {
+		return self::add_invoice_number_search_fields( $custom_fields );
+	}
+
+	/**
+	 * Add invoice number to order search scope (static variant, so it can be registered
+	 * without instantiating this class, e.g. on REST API requests).
+	 *
+	 * @param array $custom_fields Array of custom fields to search in.
+	 * @return array Modified array of custom fields to search in.
+	 */
+	public static function add_invoice_number_search_fields( array $custom_fields ): array {
+		if ( ! self::invoice_number_search_enabled() ) {
 			return $custom_fields;
 		}
-		
+
 		$custom_fields[] = '_wcpdf_invoice_number';
 		$custom_fields[] = '_wcpdf_formatted_invoice_number';
 		return $custom_fields;
@@ -1732,6 +1740,11 @@ class Admin {
 		$notice        = isset( $request['wpcdf_document_data_notice'] ) ? sanitize_text_field( $request['wpcdf_document_data_notice'] ) : 'saved';
 
 		// parse form data
+		if ( ! isset( $request['form_data'] ) || ! is_string( $request['form_data'] ) ) {
+			wp_send_json_error( array(
+				'message' => esc_html__( 'Invalid form data!', 'woocommerce-pdf-invoices-packing-slips' ),
+			), 400 );
+		}
 		parse_str( $request['form_data'], $form_data );
 
 		if ( is_array( $form_data ) ) {

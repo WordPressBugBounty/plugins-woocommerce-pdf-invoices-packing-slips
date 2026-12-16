@@ -4,14 +4,14 @@
  * Requires Plugins:     woocommerce
  * Plugin URI:           https://wpovernight.com/downloads/woocommerce-pdf-invoices-packing-slips-bundle/
  * Description:          Create, print & email PDF or Electronic Invoices & PDF Packing Slips for WooCommerce orders.
- * Version:              6.0.1
+ * Version:              6.0.2
  * Requires PHP:         8.1
  * Author:               WP Overnight
  * Author URI:           https://www.wpovernight.com
  * License:              GPLv2 or later
  * License URI:          https://opensource.org/licenses/gpl-license.php
  * Text Domain:          woocommerce-pdf-invoices-packing-slips
- * WC requires at least: 7.0
+ * WC requires at least: 7.6
  * WC tested up to:      11.3
  */
 
@@ -41,9 +41,9 @@ if ( ! class_exists( 'WPO_WCPDF' ) ) :
 
 class WPO_WCPDF {
 
-	public string $version                         = '6.0.1';
+	public string $version                         = '6.0.2';
 	public string $version_php                     = '8.1';
-	public string $version_woo                     = '7.0';
+	public string $version_woo                     = '7.6';
 	public string $version_wp                      = '5.9';
 	public ?string $plugin_basename                = null;
 	public array $legacy_addons                    = array();
@@ -186,11 +186,13 @@ class WPO_WCPDF {
 		);
 
 		// Remove activation links from the regular Plugins screen.
+		// Note: only two args are accepted because third-party code (e.g. Jetpack Sync)
+		// may re-apply this filter with null plugin metadata.
 		add_filter(
 			'plugin_action_links',
 			array( $this, 'filter_legacy_addon_action_links' ),
 			10,
-			4
+			2
 		);
 
 		// Remove activation links from the Network Plugins screen.
@@ -198,7 +200,7 @@ class WPO_WCPDF {
 			'network_admin_plugin_action_links',
 			array( $this, 'filter_legacy_addon_action_links' ),
 			10,
-			4
+			2
 		);
 	}
 	
@@ -223,6 +225,13 @@ class WPO_WCPDF {
 		$is_document_context = wpo_ips_is_document_context_request();
 		$is_checkout_context = wpo_ips_is_checkout_request();
 
+		// Keep order search by invoice number working outside admin/AJAX (e.g. WooCommerce REST API requests);
+		// registered statically so the Admin class itself is not loaded on those requests.
+		if ( ! $is_admin_like ) {
+			add_filter( 'woocommerce_order_table_search_query_meta_keys', array( Admin::class, 'add_invoice_number_search_fields' ) ); // HPOS specific filter
+			add_filter( 'woocommerce_shop_order_search_fields', array( Admin::class, 'add_invoice_number_search_fields' ) );
+		}
+
 		// Lightweight/common services
 		$this->get_instance( 'settings' );
 		$this->get_instance( 'documents' );
@@ -232,6 +241,9 @@ class WPO_WCPDF {
 
 		// Register document routing on every request so rewrite rebuilds retain its rule.
 		$this->get_instance( 'endpoint' );
+
+		// Register the Peppol My Account endpoint on every request so rewrite rebuilds retain its rule.
+		add_action( 'init', 'wpo_ips_edi_register_peppol_rewrite_endpoint' );
 
 		// Compatibility hooks must be registered on every request.
 		$this->get_instance( 'third_party_plugins' );
@@ -651,11 +663,9 @@ class WPO_WCPDF {
 	 *
 	 * @param array  $actions     Plugin action links.
 	 * @param string $plugin_file Plugin basename.
-	 * @param array  $plugin_data Plugin data.
-	 * @param string $context     Plugins list context.
 	 * @return array
 	 */
-	public function filter_legacy_addon_action_links( array $actions, string $plugin_file, array $plugin_data, string $context ): array {
+	public function filter_legacy_addon_action_links( array $actions, string $plugin_file ): array {
 		if ( ! $this->is_legacy_addon( $plugin_file ) ) {
 			return $actions;
 		}
